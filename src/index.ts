@@ -8,6 +8,7 @@ export { minor } from "semver/functions/minor";
 export { patch } from "semver/functions/patch";
 export { prerelease } from "semver/functions/prerelease";
 export { channel } from "semver/functions/channel";
+export { nextInChannel } from "semver/functions/next-in-channel";
 export { compare } from "semver/functions/compare";
 export { rcompare } from "semver/functions/rcompare";
 export { compareLoose } from "semver/functions/compare-loose";
