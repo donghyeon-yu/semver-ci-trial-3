@@ -294,11 +294,45 @@ const parseComparator = (comp: string, options: Options) => {
   if (!options.includeBuild) {
     comp = comp.replace(re[t.BUILD], "");
   }
+  comp = replacePrereleaseWildcard(comp, options);
   comp = replaceCarets(comp, options);
   comp = replaceTildes(comp, options);
   comp = replaceXRanges(comp, options);
   comp = replaceStars(comp);
   return comp;
+};
+
+const raiseIdentifier = (id: string) => (/^\d+$/.test(id) ? String(BigInt(id) + 1n) : `${id}-`);
+
+const firstVersionPastWildcard = (version: string, beginning: string) => {
+  if (beginning === "") {
+    return version;
+  }
+  const identifiers = beginning.slice(0, -1).split(".");
+  const last = identifiers.pop();
+  return `${version}-${[...identifiers, raiseIdentifier(last)].join(".")}`;
+};
+
+const replacePrereleaseWildcard = (comp: string, options: Options) => {
+  const r = options.loose ? re[t.PRERELEASEWILDCARDLOOSE] : re[t.PRERELEASEWILDCARD];
+  return comp.replace(
+    r,
+    (_: string, operator: string, version: string, _M: string, _m: string, _p: string, beginning: string) => {
+      const lowest = `${version}-${beginning}0`;
+      const past = firstVersionPastWildcard(version, beginning);
+
+      if (operator === "" || operator === "=") {
+        return `>=${lowest} <${past}`;
+      }
+      if (operator === ">") {
+        return `>=${past}`;
+      }
+      if (operator === "<=") {
+        return `<${past}`;
+      }
+      return `${operator}${lowest}`;
+    }
+  );
 };
 
 const isX = (id: string | undefined) => !id || id.toLowerCase() === "x" || id === "*";
