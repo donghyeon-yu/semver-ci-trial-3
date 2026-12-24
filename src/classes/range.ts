@@ -1,5 +1,7 @@
 import { Comparator } from "semver/classes/comparator";
 import { SemVer } from "semver/classes/semver";
+import { compare } from "semver/functions/compare";
+import { higherGT, lowerLT } from "semver/internal/bounds";
 import { FLAG_INCLUDE_PRERELEASE, FLAG_LOOSE } from "semver/internal/constants";
 import { LRUCache } from "semver/internal/lrucache";
 import { parseOptions } from "semver/internal/parse-options";
@@ -46,7 +48,7 @@ export class Range {
 
     this.set = this.raw
       .split("||")
-      .map((r) => this.parseRange(r.trim()))
+      .flatMap((r) => this.parsePart(r.trim()))
       .filter((c) => c.length);
 
     if (!this.set.length) {
@@ -96,6 +98,36 @@ export class Range {
 
   toString() {
     return this.range;
+  }
+
+  parsePart(part: string) {
+    const exclusions: string[] = [];
+    const exclusion = this.options.loose ? re[t.EXCLUSIONLOOSE] : re[t.EXCLUSION];
+    const rest = part.replace(exclusion, (text: string, M: string, m: string, p: string, pr: string) => {
+      if (invalidXRangeOrder(M, m, p)) {
+        return text;
+      }
+      const numbers = [M, m, p].filter((number) => number !== undefined).join(".");
+      exclusions.push(pr ? `${numbers}-${pr}` : numbers);
+      return "";
+    });
+
+    if (!exclusions.length) {
+      return [this.parseRange(part)];
+    }
+
+    let sets = [this.parseRange(rest.trim())];
+    for (const excluded of exclusions) {
+      const below = this.parseRange(`<${excluded}`);
+      const above = this.parseRange(`>${excluded}`);
+      sets = sets
+        .flatMap((comparators) => [
+          narrowestSet([...comparators, ...below], this.options),
+          narrowestSet([...comparators, ...above], this.options),
+        ])
+        .filter((comparators) => comparators !== undefined);
+    }
+    return sets.length ? sets : [[new Comparator("<0.0.0-0", this.options)]];
   }
 
   parseRange(range: string) {
@@ -200,6 +232,31 @@ const BUILDSTRIPRE = new RegExp(src[t.BUILD], "g");
 const isNullSet = (c: Comparator) => c.value === "<0.0.0-0";
 
 const isAny = (c: Comparator) => c.value === "";
+
+const narrowestSet = (comparators: Comparator[], options: Options) => {
+  const exact = comparators.find((c) => c.operator === "" && !isAny(c));
+  if (exact) {
+    return comparators.every((c) => c.test(exact.semver)) ? [exact] : undefined;
+  }
+
+  let lower: Comparator | undefined;
+  let upper: Comparator | undefined;
+  for (const c of comparators) {
+    if (c.operator.startsWith(">")) {
+      lower = higherGT(lower, c, options);
+    } else if (c.operator.startsWith("<")) {
+      upper = lowerLT(upper, c, options);
+    }
+  }
+
+  if (lower && upper) {
+    const order = compare(lower.semver, upper.semver, options);
+    if (order > 0 || (order === 0 && (lower.operator !== ">=" || upper.operator !== "<="))) {
+      return undefined;
+    }
+  }
+  return [lower, upper].filter((c) => c !== undefined);
+};
 
 const isSatisfiable = (comparators: Comparator[], options?: OptionsOrLoose) => {
   let result = true;

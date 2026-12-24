@@ -2,6 +2,7 @@ import { Comparator } from "semver/classes/comparator";
 import { Range } from "semver/classes/range";
 import { compare } from "semver/functions/compare";
 import { satisfies } from "semver/functions/satisfies";
+import { higherGT, lowerLT } from "semver/internal/bounds";
 import type { Options } from "semver/internal/parse-options";
 
 const { ANY } = Comparator;
@@ -177,32 +178,4 @@ const simpleSubset = (sub: Comparator[], dom: Comparator[], options: Options) =>
   }
 
   return true;
-};
-
-const higherGT = (a: Comparator | undefined, b: Comparator, options: Options) => {
-  if (!a) {
-    return b;
-  }
-  const comp = compare(a.semver, b.semver, options);
-  if (comp > 0) {
-    return a;
-  }
-  if (comp < 0) {
-    return b;
-  }
-  return b.operator === ">" && a.operator === ">=" ? b : a;
-};
-
-const lowerLT = (a: Comparator | undefined, b: Comparator, options: Options) => {
-  if (!a) {
-    return b;
-  }
-  const comp = compare(a.semver, b.semver, options);
-  if (comp < 0) {
-    return a;
-  }
-  if (comp > 0) {
-    return b;
-  }
-  return b.operator === "<" && a.operator === "<=" ? b : a;
 };
