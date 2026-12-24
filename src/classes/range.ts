@@ -2,7 +2,7 @@ import { Comparator } from "semver/classes/comparator";
 import { SemVer } from "semver/classes/semver";
 import { compare } from "semver/functions/compare";
 import { higherGT, lowerLT } from "semver/internal/bounds";
-import { FLAG_IGNORE_CASE, FLAG_INCLUDE_PRERELEASE, FLAG_LOOSE } from "semver/internal/constants";
+import { FLAG_IGNORE_CASE, FLAG_INCLUDE_BUILD, FLAG_INCLUDE_PRERELEASE, FLAG_LOOSE } from "semver/internal/constants";
 import { LRUCache } from "semver/internal/lrucache";
 import { parseOptions } from "semver/internal/parse-options";
 import type { Options, OptionsOrLoose } from "semver/internal/parse-options";
@@ -16,6 +16,7 @@ export class Range {
   declare loose: boolean;
   declare includePrerelease: boolean;
   declare ignoreCase: boolean;
+  declare includeBuild: boolean;
   declare raw: string;
   declare set: Comparator[][];
   declare formatted: string | undefined;
@@ -27,7 +28,8 @@ export class Range {
       if (
         range.loose === !!parsedOptions.loose &&
         range.includePrerelease === !!parsedOptions.includePrerelease &&
-        range.ignoreCase === !!parsedOptions.ignoreCase
+        range.ignoreCase === !!parsedOptions.ignoreCase &&
+        range.includeBuild === !!parsedOptions.includeBuild
       ) {
         return range;
       } else {
@@ -46,6 +48,7 @@ export class Range {
     this.loose = !!parsedOptions.loose;
     this.includePrerelease = !!parsedOptions.includePrerelease;
     this.ignoreCase = !!parsedOptions.ignoreCase;
+    this.includeBuild = !!parsedOptions.includeBuild;
 
     this.raw = range.trim().replace(SPACE_CHARACTERS, " ");
 
@@ -107,12 +110,12 @@ export class Range {
     part = part.replace(re[t.COMMA], commaReplace);
     const exclusions: string[] = [];
     const exclusion = this.options.loose ? re[t.EXCLUSIONLOOSE] : re[t.EXCLUSION];
-    const rest = part.replace(exclusion, (text: string, M: string, m: string, p: string, pr: string) => {
+    const rest = part.replace(exclusion, (text: string, M: string, m: string, p: string, pr: string, b: string) => {
       if (invalidXRangeOrder(M, m, p)) {
         return text;
       }
       const numbers = [M, m, p].filter((number) => number !== undefined).join(".");
-      exclusions.push(pr ? `${numbers}-${pr}` : numbers);
+      exclusions.push((pr ? `${numbers}-${pr}` : numbers) + buildSuffix(b));
       return "";
     });
 
@@ -135,12 +138,13 @@ export class Range {
   }
 
   parseRange(range: string) {
-    range = range.replace(BUILDSTRIPRE, "");
+    range = this.options.includeBuild ? stripBuildOfPartials(range) : range.replace(BUILDSTRIPRE, "");
 
     const memoOpts =
       (this.options.includePrerelease ? FLAG_INCLUDE_PRERELEASE : 0) |
       (this.options.loose ? FLAG_LOOSE : 0) |
-      (this.options.ignoreCase ? FLAG_IGNORE_CASE : 0);
+      (this.options.ignoreCase ? FLAG_IGNORE_CASE : 0) |
+      (this.options.includeBuild ? FLAG_INCLUDE_BUILD : 0);
     const memoKey = memoOpts + ":" + range;
     const cached = cache.get(memoKey);
     if (cached) {
@@ -235,6 +239,13 @@ const cache = new LRUCache<string, Comparator[]>();
 
 const BUILDSTRIPRE = new RegExp(src[t.BUILD], "g");
 
+const STARTS_WITH_THREE_NUMBERS = /^[<>=~^v]*\d+\.\d+\.\d+/;
+
+const stripBuildOfPartials = (range: string) =>
+  range.replace(/\S+/g, (comp) => (STARTS_WITH_THREE_NUMBERS.test(comp) ? comp : comp.replace(BUILDSTRIPRE, "")));
+
+const buildSuffix = (build: string | undefined) => (build ? `+${build}` : "");
+
 const isNullSet = (c: Comparator) => c.value === "<0.0.0-0";
 
 const isAny = (c: Comparator) => c.value === "";
@@ -281,7 +292,9 @@ const isSatisfiable = (comparators: Comparator[], options?: OptionsOrLoose) => {
 };
 
 const parseComparator = (comp: string, options: Options) => {
-  comp = comp.replace(re[t.BUILD], "");
+  if (!options.includeBuild) {
+    comp = comp.replace(re[t.BUILD], "");
+  }
   comp = replaceCarets(comp, options);
   comp = replaceTildes(comp, options);
   comp = replaceXRanges(comp, options);
@@ -304,7 +317,8 @@ const replaceTildes = (comp: string, options: Options) => {
 const replaceTilde = (comp: string, options: Options) => {
   const r = options.loose ? re[t.TILDELOOSE] : re[t.TILDE];
   const z = options.includePrerelease ? "-0" : "";
-  return comp.replace(r, (_: string, M: string, m: string, p: string, pr: string) => {
+  return comp.replace(r, (_: string, M: string, m: string, p: string, pr: string, b: string) => {
+    const build = buildSuffix(b);
     let ret;
 
     if (isX(M)) {
@@ -314,9 +328,9 @@ const replaceTilde = (comp: string, options: Options) => {
     } else if (isX(p)) {
       ret = `>=${M}.${m}.0${z} <${M}.${+m + 1}.0-0`;
     } else if (pr) {
-      ret = `>=${M}.${m}.${p}-${pr} <${M}.${+m + 1}.0-0`;
+      ret = `>=${M}.${m}.${p}-${pr}${build} <${M}.${+m + 1}.0-0`;
     } else {
-      ret = `>=${M}.${m}.${p} <${M}.${+m + 1}.0-0`;
+      ret = `>=${M}.${m}.${p}${build} <${M}.${+m + 1}.0-0`;
     }
 
     return ret;
@@ -334,7 +348,8 @@ const replaceCarets = (comp: string, options: Options) => {
 const replaceCaret = (comp: string, options: Options) => {
   const r = options.loose ? re[t.CARETLOOSE] : re[t.CARET];
   const z = options.includePrerelease ? "-0" : "";
-  return comp.replace(r, (_: string, M: string, m: string, p: string, pr: string) => {
+  return comp.replace(r, (_: string, M: string, m: string, p: string, pr: string, b: string) => {
+    const build = buildSuffix(b);
     let ret;
 
     if (isX(M)) {
@@ -350,22 +365,22 @@ const replaceCaret = (comp: string, options: Options) => {
     } else if (pr) {
       if (M === "0") {
         if (m === "0") {
-          ret = `>=${M}.${m}.${p}-${pr} <${M}.${m}.${+p + 1}-0`;
+          ret = `>=${M}.${m}.${p}-${pr}${build} <${M}.${m}.${+p + 1}-0`;
         } else {
-          ret = `>=${M}.${m}.${p}-${pr} <${M}.${+m + 1}.0-0`;
+          ret = `>=${M}.${m}.${p}-${pr}${build} <${M}.${+m + 1}.0-0`;
         }
       } else {
-        ret = `>=${M}.${m}.${p}-${pr} <${+M + 1}.0.0-0`;
+        ret = `>=${M}.${m}.${p}-${pr}${build} <${+M + 1}.0.0-0`;
       }
     } else {
       if (M === "0") {
         if (m === "0") {
-          ret = `>=${M}.${m}.${p} <${M}.${m}.${+p + 1}-0`;
+          ret = `>=${M}.${m}.${p}${build} <${M}.${m}.${+p + 1}-0`;
         } else {
-          ret = `>=${M}.${m}.${p} <${M}.${+m + 1}.0-0`;
+          ret = `>=${M}.${m}.${p}${build} <${M}.${+m + 1}.0-0`;
         }
       } else {
-        ret = `>=${M}.${m}.${p} <${+M + 1}.0.0-0`;
+        ret = `>=${M}.${m}.${p}${build} <${+M + 1}.0.0-0`;
       }
     }
 
@@ -467,7 +482,8 @@ const hyphenReplace =
     tM: string,
     tm: string,
     tp: string,
-    tpr: string
+    tpr: string,
+    tb: string
   ) => {
     if (isX(fM)) {
       from = "";
@@ -475,7 +491,7 @@ const hyphenReplace =
       from = `>=${fM}.0.0${incPr ? "-0" : ""}`;
     } else if (isX(fp)) {
       from = `>=${fM}.${fm}.0${incPr ? "-0" : ""}`;
-    } else if (fpr) {
+    } else if (fpr || fb) {
       from = `>=${from}`;
     } else {
       from = `>=${from}${incPr ? "-0" : ""}`;
@@ -488,8 +504,8 @@ const hyphenReplace =
     } else if (isX(tp)) {
       to = `<${tM}.${+tm + 1}.0-0`;
     } else if (tpr) {
-      to = `<=${tM}.${tm}.${tp}-${tpr}`;
-    } else if (incPr) {
+      to = `<=${tM}.${tm}.${tp}-${tpr}${buildSuffix(tb)}`;
+    } else if (incPr && !tb) {
       to = `<${tM}.${tm}.${+tp + 1}-0`;
     } else {
       to = `<=${to}`;
