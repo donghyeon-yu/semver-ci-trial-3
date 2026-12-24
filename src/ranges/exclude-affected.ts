@@ -1,5 +1,6 @@
 import { Range } from "semver/classes/range";
 import type { SemVer } from "semver/classes/semver";
+import { compare } from "semver/functions/compare";
 import { parse } from "semver/functions/parse";
 import { satisfies } from "semver/functions/satisfies";
 import type { OptionsOrLoose } from "semver/internal/parse-options";
@@ -26,7 +27,7 @@ const sortedAffectedVersions = (versions: (SemVer | string)[], affected: Range, 
       byVersion.set(parsed.version, parsed);
     }
   }
-  return [...byVersion.values()].sort((a, b) => a.compare(b));
+  return [...byVersion.values()].sort((a, b) => compare(a, b, options));
 };
 
 const excludeFromPart = (part: string, affectedVersions: SemVer[], options?: OptionsOrLoose) => {
