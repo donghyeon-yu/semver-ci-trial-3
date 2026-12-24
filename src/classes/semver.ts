@@ -1,6 +1,8 @@
 import { MAX_LENGTH, MAX_SAFE_INTEGER } from "semver/internal/constants";
 import { foldCase } from "semver/internal/fold-case";
 import { compareIdentifiers } from "semver/internal/identifiers";
+import { incrementPrerelease } from "semver/internal/increment-prerelease";
+import { incrementRelease } from "semver/internal/increment-release";
 import { parseOptions } from "semver/internal/parse-options";
 import type { Options, OptionsOrLoose } from "semver/internal/parse-options";
 import { safeRe as re, t } from "semver/internal/re";
@@ -9,21 +11,6 @@ import { versionText } from "semver/internal/version-text";
 export type Identifier = string | number;
 
 export type IdentifierBase = string | number | false;
-
-const isPrereleaseIdentifier = (prerelease: Identifier[], identifier: string, options: Options) => {
-  const identifiers = identifier.split(".");
-  if (identifiers.length > prerelease.length) {
-    return false;
-  }
-
-  for (let i = 0; i < identifiers.length; i++) {
-    if (compareIdentifiers(foldCase(prerelease[i], options), foldCase(identifiers[i], options)) !== 0) {
-      return false;
-    }
-  }
-
-  return true;
-};
 
 export class SemVer {
   declare options: Options;
@@ -232,101 +219,23 @@ export class SemVer {
 
     switch (release) {
       case "premajor":
-        this.prerelease.length = 0;
-        this.patch = 0;
-        this.minor = 0;
-        this.major++;
-        this.inc("pre", identifier, identifierBase);
-        break;
       case "preminor":
-        this.prerelease.length = 0;
-        this.patch = 0;
-        this.minor++;
-        this.inc("pre", identifier, identifierBase);
-        break;
       case "prepatch":
         this.prerelease.length = 0;
-        this.inc("patch", identifier, identifierBase);
-        this.inc("pre", identifier, identifierBase);
+        incrementRelease(this, release.slice("pre".length));
+        incrementPrerelease(this, identifier, identifierBase);
         break;
       case "prerelease":
         if (this.prerelease.length === 0) {
-          this.inc("patch", identifier, identifierBase);
+          incrementRelease(this, "patch");
         }
-        this.inc("pre", identifier, identifierBase);
+        incrementPrerelease(this, identifier, identifierBase);
         break;
-      case "release":
-        if (this.prerelease.length === 0) {
-          throw new Error(`version ${this.raw} is not a prerelease`);
-        }
-        this.prerelease.length = 0;
+      case "pre":
+        incrementPrerelease(this, identifier, identifierBase);
         break;
-
-      case "major":
-        if (this.minor !== 0 || this.patch !== 0 || this.prerelease.length === 0) {
-          this.major++;
-        }
-        this.minor = 0;
-        this.patch = 0;
-        this.prerelease = [];
-        break;
-      case "minor":
-        if (this.patch !== 0 || this.prerelease.length === 0) {
-          this.minor++;
-        }
-        this.patch = 0;
-        this.prerelease = [];
-        break;
-      case "patch":
-        if (this.prerelease.length === 0) {
-          this.patch++;
-        }
-        this.prerelease = [];
-        break;
-      case "pre": {
-        const base = Number(identifierBase) ? 1 : 0;
-
-        if (this.prerelease.length === 0) {
-          this.prerelease = [base];
-        } else {
-          let i = this.prerelease.length;
-          while (--i >= 0) {
-            const item = this.prerelease[i];
-            if (typeof item === "number") {
-              this.prerelease[i] = item + 1;
-              i = -2;
-            }
-          }
-          if (i === -1) {
-            const written = this.prerelease.join(".");
-            if (foldCase(identifier, this.options) === foldCase(written, this.options) && identifierBase === false) {
-              throw new Error("invalid increment argument: identifier already exists");
-            }
-            this.prerelease.push(base);
-          }
-        }
-        if (identifier) {
-          const isPresent = isPrereleaseIdentifier(this.prerelease, identifier, this.options);
-          const length = identifier.split(".").length;
-          const label =
-            isPresent && this.options.ignoreCase ? this.prerelease.slice(0, length).join(".") : identifier;
-          let prerelease = [label, base];
-          if (identifierBase === false) {
-            prerelease = [label];
-          }
-          if (isPresent) {
-            const prereleaseBase = this.prerelease[length];
-            if (Number.isNaN(Number(prereleaseBase))) {
-              this.prerelease = prerelease;
-            }
-          } else {
-            this.prerelease = prerelease;
-          }
-        }
-        break;
-      }
       default:
-        throw new Error(`invalid increment argument: ${release}`);
+        incrementRelease(this, release);
     }
     if (this.includeBuild) {
       this.build = [];
