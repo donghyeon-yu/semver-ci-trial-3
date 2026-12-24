@@ -168,3 +168,13 @@ createToken("STAR", "(<|>)?=?\\s*\\*");
 createToken("GTE0", "^\\s*>=\\s*0\\.0\\.0\\s*$");
 
 createToken("GTE0PRE", "^\\s*>=\\s*0\\.0\\.0-0\\s*$");
+
+createToken(
+  "PRERELEASEWILDCARD",
+  `^((?:<|>)?=?|~>?|\\^)[v=\\s]*(${src[t.MAINVERSION]})-((?:${src[t.PRERELEASEIDENTIFIER]}\\.)*)\\*$`
+);
+
+createToken(
+  "PRERELEASEWILDCARDLOOSE",
+  `^((?:<|>)?=?|~>?|\\^)[v=\\s]*(${src[t.MAINVERSIONLOOSE]})-((?:${src[t.PRERELEASEIDENTIFIERLOOSE]}\\.)*)\\*$`
+);
