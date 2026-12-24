@@ -6,12 +6,14 @@ import type { OptionsOrLoose } from "semver/internal/parse-options";
 export const minVersion = (range: Range | string, loose?: OptionsOrLoose) => {
   range = new Range(range, loose);
 
-  let minver = new SemVer("0.0.0");
+  const options = range.includeBuild ? { includeBuild: true } : undefined;
+
+  let minver = new SemVer("0.0.0", options);
   if (range.test(minver)) {
     return minver;
   }
 
-  minver = new SemVer("0.0.0-0");
+  minver = new SemVer("0.0.0-0", options);
   if (range.test(minver)) {
     return minver;
   }
@@ -22,10 +24,12 @@ export const minVersion = (range: Range | string, loose?: OptionsOrLoose) => {
 
     let setMin = null;
     comparators.forEach((comparator) => {
-      const compver = new SemVer(comparator.semver.version);
+      const compver = new SemVer(comparator.semver.version, options);
       switch (comparator.operator) {
         case ">":
-          if (compver.prerelease.length === 0) {
+          if (compver.includeBuild) {
+            compver.build.push("0");
+          } else if (compver.prerelease.length === 0) {
             compver.patch++;
           } else {
             compver.prerelease.push(0);
