@@ -2,6 +2,8 @@ import { Comparator } from "semver/classes/comparator";
 import { Range } from "semver/classes/range";
 import { compare } from "semver/functions/compare";
 import { satisfies } from "semver/functions/satisfies";
+import { higherGT, lowerLT } from "semver/internal/bounds";
+import { foldCase } from "semver/internal/fold-case";
 import type { Options } from "semver/internal/parse-options";
 
 const { ANY } = Comparator;
@@ -57,7 +59,7 @@ const simpleSubset = (sub: Comparator[], dom: Comparator[], options: Options) =>
     }
   }
 
-  const eqSet = new Set();
+  const eqVersions = new Map();
   let gt, lt;
   for (const c of sub) {
     if (c.operator === ">" || c.operator === ">=") {
@@ -65,11 +67,11 @@ const simpleSubset = (sub: Comparator[], dom: Comparator[], options: Options) =>
     } else if (c.operator === "<" || c.operator === "<=") {
       lt = lowerLT(lt, c, options);
     } else {
-      eqSet.add(c.semver);
+      eqVersions.set(foldCase(c.semver.version, options), c.semver);
     }
   }
 
-  if (eqSet.size > 1) {
+  if (eqVersions.size > 1) {
     return null;
   }
 
@@ -83,7 +85,7 @@ const simpleSubset = (sub: Comparator[], dom: Comparator[], options: Options) =>
     }
   }
 
-  for (const eq of eqSet) {
+  for (const eq of eqVersions.values()) {
     if (gt && !satisfies(eq, String(gt), options)) {
       return null;
     }
@@ -177,32 +179,4 @@ const simpleSubset = (sub: Comparator[], dom: Comparator[], options: Options) =>
   }
 
   return true;
-};
-
-const higherGT = (a: Comparator | undefined, b: Comparator, options: Options) => {
-  if (!a) {
-    return b;
-  }
-  const comp = compare(a.semver, b.semver, options);
-  if (comp > 0) {
-    return a;
-  }
-  if (comp < 0) {
-    return b;
-  }
-  return b.operator === ">" && a.operator === ">=" ? b : a;
-};
-
-const lowerLT = (a: Comparator | undefined, b: Comparator, options: Options) => {
-  if (!a) {
-    return b;
-  }
-  const comp = compare(a.semver, b.semver, options);
-  if (comp < 0) {
-    return a;
-  }
-  if (comp > 0) {
-    return b;
-  }
-  return b.operator === "<" && a.operator === "<=" ? b : a;
 };
