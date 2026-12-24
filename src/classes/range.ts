@@ -6,7 +6,7 @@ import { FLAG_IGNORE_CASE, FLAG_INCLUDE_BUILD, FLAG_INCLUDE_PRERELEASE, FLAG_LOO
 import { LRUCache } from "semver/internal/lrucache";
 import { parseOptions } from "semver/internal/parse-options";
 import type { Options, OptionsOrLoose } from "semver/internal/parse-options";
-import { caretTrimReplace, safeRe as re, src, t, tildeTrimReplace } from "semver/internal/re";
+import { caretTrimReplace, commaReplace, safeRe as re, src, t, tildeTrimReplace } from "semver/internal/re";
 import { trimComparatorWhitespace } from "semver/internal/trim-comparator-whitespace";
 
 const SPACE_CHARACTERS = /\s+/g;
@@ -107,6 +107,7 @@ export class Range {
   }
 
   parsePart(part: string) {
+    part = part.replace(re[t.COMMA], commaReplace);
     const exclusions: string[] = [];
     const exclusion = this.options.loose ? re[t.EXCLUSIONLOOSE] : re[t.EXCLUSION];
     const rest = part.replace(exclusion, (text: string, M: string, m: string, p: string, pr: string, b: string) => {
@@ -294,11 +295,45 @@ const parseComparator = (comp: string, options: Options) => {
   if (!options.includeBuild) {
     comp = comp.replace(re[t.BUILD], "");
   }
+  comp = replacePrereleaseWildcard(comp, options);
   comp = replaceCarets(comp, options);
   comp = replaceTildes(comp, options);
   comp = replaceXRanges(comp, options);
   comp = replaceStars(comp);
   return comp;
+};
+
+const raiseIdentifier = (id: string) => (/^\d+$/.test(id) ? String(BigInt(id) + 1n) : `${id}-`);
+
+const firstVersionPastWildcard = (version: string, beginning: string) => {
+  if (beginning === "") {
+    return version;
+  }
+  const identifiers = beginning.slice(0, -1).split(".");
+  const last = identifiers.pop();
+  return `${version}-${[...identifiers, raiseIdentifier(last)].join(".")}`;
+};
+
+const replacePrereleaseWildcard = (comp: string, options: Options) => {
+  const r = options.loose ? re[t.PRERELEASEWILDCARDLOOSE] : re[t.PRERELEASEWILDCARD];
+  return comp.replace(
+    r,
+    (_: string, operator: string, version: string, _M: string, _m: string, _p: string, beginning: string) => {
+      const lowest = `${version}-${beginning}0`;
+      const past = firstVersionPastWildcard(version, beginning);
+
+      if (operator === "" || operator === "=") {
+        return `>=${lowest} <${past}`;
+      }
+      if (operator === ">") {
+        return `>=${past}`;
+      }
+      if (operator === "<=") {
+        return `<${past}`;
+      }
+      return `${operator}${lowest}`;
+    }
+  );
 };
 
 const isX = (id: string | undefined) => !id || id.toLowerCase() === "x" || id === "*";
