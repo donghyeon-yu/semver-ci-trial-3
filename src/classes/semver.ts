@@ -3,6 +3,7 @@ import { compareIdentifiers } from "semver/internal/identifiers";
 import { parseOptions } from "semver/internal/parse-options";
 import type { Options, OptionsOrLoose } from "semver/internal/parse-options";
 import { safeRe as re, t } from "semver/internal/re";
+import { versionText } from "semver/internal/version-text";
 
 export type Identifier = string | number;
 
@@ -27,6 +28,7 @@ export class SemVer {
   declare options: Options;
   declare loose: boolean;
   declare includePrerelease: boolean;
+  declare includeBuild: boolean;
   declare raw: string;
   declare major: number;
   declare minor: number;
@@ -41,11 +43,12 @@ export class SemVer {
     if (version instanceof SemVer) {
       if (
         version.loose === !!parsedOptions.loose &&
-        version.includePrerelease === !!parsedOptions.includePrerelease
+        version.includePrerelease === !!parsedOptions.includePrerelease &&
+        version.includeBuild === !!parsedOptions.includeBuild
       ) {
         return version;
       } else {
-        version = version.version;
+        version = versionText(version, parsedOptions);
       }
     } else if (typeof version !== "string") {
       throw new TypeError(`Invalid version. Must be a string. Got type "${typeof version}".`);
@@ -58,6 +61,7 @@ export class SemVer {
     this.options = parsedOptions;
     this.loose = !!parsedOptions.loose;
     this.includePrerelease = !!parsedOptions.includePrerelease;
+    this.includeBuild = !!parsedOptions.includeBuild;
 
     const m = version.trim().match(parsedOptions.loose ? re[t.LOOSE] : re[t.FULL]);
 
@@ -106,6 +110,9 @@ export class SemVer {
     if (this.prerelease.length) {
       this.version += `-${this.prerelease.join(".")}`;
     }
+    if (this.includeBuild && this.build.length) {
+      this.version += `+${this.build.join(".")}`;
+    }
     return this.version;
   }
 
@@ -121,11 +128,11 @@ export class SemVer {
       other = new SemVer(other, this.options);
     }
 
-    if (other.version === this.version) {
+    if (other.version === this.version && other.includeBuild === this.includeBuild) {
       return 0;
     }
 
-    return this.compareMain(other) || this.comparePre(other);
+    return this.compareMain(other) || this.comparePre(other) || (this.includeBuild ? this.compareBuild(other) : 0);
   }
 
   compareMain(other: SemVer | string) {
@@ -311,6 +318,9 @@ export class SemVer {
       }
       default:
         throw new Error(`invalid increment argument: ${release}`);
+    }
+    if (this.includeBuild) {
+      this.build = [];
     }
     this.raw = this.format();
     if (this.build.length) {
