@@ -1,6 +1,7 @@
 import { Range } from "semver/classes/range";
 import { SemVer } from "semver/classes/semver";
 import { cmp } from "semver/functions/cmp";
+import { foldCase } from "semver/internal/fold-case";
 import { parseOptions } from "semver/internal/parse-options";
 import type { Options, OptionsOrLoose } from "semver/internal/parse-options";
 import { safeRe as re, t } from "semver/internal/re";
@@ -114,7 +115,11 @@ export class Comparator {
     if (this.operator.startsWith("<") && comp.operator.startsWith("<")) {
       return true;
     }
-    if (this.semver.version === comp.semver.version && this.operator.includes("=") && comp.operator.includes("=")) {
+    if (
+      foldCase(this.semver.version, parsedOptions) === foldCase(comp.semver.version, parsedOptions) &&
+      this.operator.includes("=") &&
+      comp.operator.includes("=")
+    ) {
       return true;
     }
     if (cmp(this.semver, "<", comp.semver, parsedOptions) && this.operator.startsWith(">") && comp.operator.startsWith("<")) {

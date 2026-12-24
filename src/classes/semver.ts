@@ -1,4 +1,5 @@
 import { MAX_LENGTH, MAX_SAFE_INTEGER } from "semver/internal/constants";
+import { foldCase } from "semver/internal/fold-case";
 import { compareIdentifiers } from "semver/internal/identifiers";
 import { parseOptions } from "semver/internal/parse-options";
 import type { Options, OptionsOrLoose } from "semver/internal/parse-options";
@@ -9,14 +10,14 @@ export type Identifier = string | number;
 
 export type IdentifierBase = string | number | false;
 
-const isPrereleaseIdentifier = (prerelease: Identifier[], identifier: string) => {
+const isPrereleaseIdentifier = (prerelease: Identifier[], identifier: string, options: Options) => {
   const identifiers = identifier.split(".");
   if (identifiers.length > prerelease.length) {
     return false;
   }
 
   for (let i = 0; i < identifiers.length; i++) {
-    if (compareIdentifiers(prerelease[i], identifiers[i]) !== 0) {
+    if (compareIdentifiers(foldCase(prerelease[i], options), foldCase(identifiers[i], options)) !== 0) {
       return false;
     }
   }
@@ -28,6 +29,7 @@ export class SemVer {
   declare options: Options;
   declare loose: boolean;
   declare includePrerelease: boolean;
+  declare ignoreCase: boolean;
   declare includeBuild: boolean;
   declare raw: string;
   declare major: number;
@@ -44,6 +46,7 @@ export class SemVer {
       if (
         version.loose === !!parsedOptions.loose &&
         version.includePrerelease === !!parsedOptions.includePrerelease &&
+        version.ignoreCase === !!parsedOptions.ignoreCase &&
         version.includeBuild === !!parsedOptions.includeBuild
       ) {
         return version;
@@ -61,6 +64,7 @@ export class SemVer {
     this.options = parsedOptions;
     this.loose = !!parsedOptions.loose;
     this.includePrerelease = !!parsedOptions.includePrerelease;
+    this.ignoreCase = !!parsedOptions.ignoreCase;
     this.includeBuild = !!parsedOptions.includeBuild;
 
     const m = version.trim().match(parsedOptions.loose ? re[t.LOOSE] : re[t.FULL]);
@@ -175,8 +179,8 @@ export class SemVer {
     }
 
     for (let i = 0; ; i++) {
-      const a = this.prerelease[i];
-      const b = other.prerelease[i];
+      const a = foldCase(this.prerelease[i], this.options);
+      const b = foldCase(other.prerelease[i], this.options);
       if (a === undefined && b === undefined) {
         return 0;
       } else if (b === undefined) {
@@ -197,8 +201,8 @@ export class SemVer {
     }
 
     for (let i = 0; ; i++) {
-      const a = this.build[i];
-      const b = other.build[i];
+      const a = foldCase(this.build[i], this.options);
+      const b = foldCase(other.build[i], this.options);
       if (a === undefined && b === undefined) {
         return 0;
       } else if (b === undefined) {
@@ -294,19 +298,24 @@ export class SemVer {
             }
           }
           if (i === -1) {
-            if (identifier === this.prerelease.join(".") && identifierBase === false) {
+            const written = this.prerelease.join(".");
+            if (foldCase(identifier, this.options) === foldCase(written, this.options) && identifierBase === false) {
               throw new Error("invalid increment argument: identifier already exists");
             }
             this.prerelease.push(base);
           }
         }
         if (identifier) {
-          let prerelease = [identifier, base];
+          const isPresent = isPrereleaseIdentifier(this.prerelease, identifier, this.options);
+          const length = identifier.split(".").length;
+          const label =
+            isPresent && this.options.ignoreCase ? this.prerelease.slice(0, length).join(".") : identifier;
+          let prerelease = [label, base];
           if (identifierBase === false) {
-            prerelease = [identifier];
+            prerelease = [label];
           }
-          if (isPrereleaseIdentifier(this.prerelease, identifier)) {
-            const prereleaseBase = this.prerelease[identifier.split(".").length];
+          if (isPresent) {
+            const prereleaseBase = this.prerelease[length];
             if (Number.isNaN(Number(prereleaseBase))) {
               this.prerelease = prerelease;
             }
